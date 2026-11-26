@@ -95,11 +95,13 @@ whenUsingUnitsFromThisMod_playExclusively: false
 | 语法 | 作用域 | 说明与用法 |
 | --- | --- | --- |
 | `@global 变量名:值` | 全文件及继承子文件 | 常在 `[core]` 声明，用于缩写高频逻辑（如 `@global srs:self.resource.`、`@global rum:.readUnitMemory`、`@global nuet:numberOfUnitsInEnemyTeam`）或配置单位常量（如 `@global squadMembers:6`） |
-| `@define 变量名:值` | 仅当前 `[section]` | **优先级高于 `@global`**。公共模板在节内预留 `@define m:1` 或 `@define armourLevel:轻甲`，子单位只需覆写同名节里的 `@define` 即可注入差异逻辑 |
+| `@define 变量名:值` | 仅当前 `[section]` | **优先级高于 `@global`**。公共模板在节内预留 `@define m:1` 或 `@define armourLevel:轻甲`，子单位只需覆写同名节里的 `@define` 即可注入差异逻辑。**禁止在 `@define` 值内嵌套 `${...}` 宏插值**（引擎会报 `has dynamic value ... this is not yet supported`） |
 | `${变量名}` | 任意键值 | 引用 `@global` / `@define` 宏 |
 | `${section.key}` | 任意键值 | 引用当前单位（含已继承模板）的静态 INI 键值，支持四则运算与取整，如 `${int(core.radius*80+core.maxHp*1.5)}`、`${section.mutator200_directDamageMultiplier}` |
 
-> **默认值兜底原则**：凡在公共模板中被 `${core.maxShield}`、`${movement.moveSpeed}`、`${attack.shootDamageMultiplier}` 等引用的键，必须在基础常量模板中设定默认值，避免子单位漏写导致加载报错。
+> **宏编写硬约束**：
+> - **默认值兜底**：凡在公共模板中被 `${core.maxShield}`、`${movement.moveSpeed}`、`${attack.shootDamageMultiplier}` 等引用的键，必须在基础常量模板中设定默认值，避免子单位漏写导致加载报错。
+> - **`@define` 不可嵌套宏**：`@define` 只能写静态字面量/逻辑表达式，不可在值里再引用 `${其他宏}`（否则解析报错 `has dynamic value: ..., this is not yet supported`），需要复用常量索引时请直接展开字面量。
 
 ### 4.2 本单位运行期内存（`@memory` / `defineUnitMemory`）
 
@@ -231,7 +233,7 @@ temporarilyRemoveTags: 锁定武器判定                       # 释放状态�
 - 路径前缀：`ROOT:` 指向模组根目录（如 `ROOT:模板/共有模板.template`），`SHARED:` 指向游戏内置共享贴图。
 - 在公共模板开启 `strictLevel:1` 提前暴露同节重复键；纯自定义经济模组可开启 `logIfCreditResourceUsed:true` 排查误用默认资金。
 - 硬上限：单单位最多 **31** 个 `[turret_*]`、**20** 个 `[leg_*]`、**20** 个 `[arm_*]`；逻辑帧率固定 **60 帧/秒**（与渲染 FPS 无关），每帧速率（`selfRegenRate`、`shieldRegen`、`energyRegen`）按 60 帧换算。
-- 布尔值统一用 `true` / `false`（不要写 `1`/`0`）；LogicBoolean 中标签与类型参数加引号。
+- 布尔值统一用 `true` / `false`（不要写 `1`/`0`）；LogicBoolean 中标签与类型参数加引号；参考手册标为 `static integer` 的键（如 `directDamage`、`areaDamage`）**严禁填小数**，配平小数 DPS 应改调 `delay` / `shootDelay`（`float`）或伤害倍率。
 - 动态 UI 插值 `%{...}` 在 `text` / `description` / `debugMessage` 中每帧求值；`select(条件, 值A, 值B)` 用于数值分支、贴花透明度与多帧动画状态机。
 
 ### `setUnitStats` 与常用工程模式速查
