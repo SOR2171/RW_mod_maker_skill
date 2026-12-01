@@ -127,7 +127,7 @@ whenUsingUnitsFromThisMod_playExclusively: false
   - 包含检测：`memory.成员列表.contains(nullUnit)`（代码表未收录，常用于检测空位后触发 `shrinkArrays`）
   - **禁忌**：`memory.XXX` **只能读自身**，不可写成 `otherUnit.memory.XXX`！
 - **写入与维护自身内存**：
-  - 动作写入：`setUnitMemory: 等级=memory.等级+1, 计时=self.timeAlive+3`（支持 `"""..."""` 多行逗号分隔；数组支持按索引写入 `成员列表[memory.成员列表.size]=eventSource` 或置空 `成员列表[index]=nullUnit`）。
+  - 动作写入：`setUnitMemory: 等级=memory.等级+1, 计时=self.timeAlive+3`（支持 `"""..."""` 多行逗号分隔；数组支持按索引写入 `成员列表[memory.成员列表.size]=eventSource` 或置空 `成员列表[index]=nullUnit`）。同节内 `setUnitMemory` **总是先于** `setResourcesWithLogic` 执行（见 §5.2）。
   - 定时更新（比轮询 `hiddenAction` 更省性能）：在 `[core]` 设 `updateUnitMemoryRate:1s`（`0` 为每帧）与 `updateUnitMemory: 最大人数=${squadMembers}+select(self.tags(includes='扩编'),1,0)`。
   - 数组紧缩：`shrinkArrays:成员列表` 清除数组中的 `nullUnit` / `0` 空位并自动前移。
 
@@ -190,8 +190,29 @@ whenUsingUnitsFromThisMod_playExclusively: false
 ### 5.2 类汇编控制流写法对照
 
 - **顺序流水线（`CALL` / `JMP`）**：不要假设同一个 action 节内各键按书写行序依次生效（引擎按固定内部阶段结算同一节内的效果）：
-  - **已知固定先后**：同一 action 节内，**`setResourcesWithLogic`（按逻辑设定资源）一定在 `setUnitMemory`（设置 memory）之后运行**（无论两行谁写在前，`setResourcesWithLogic` 都会读取 `setUnitMemory` 写入后的新值；若需读取修改前的旧 `memory`，须拆成两个 action 分步执行）。
-  - 除此之外，凡是“步骤 B 依赖步骤 A 刚写入的新内存/新标签/紧缩后数组”，必须拆节，由 A 调用 B。
+  - **已知固定先后（`setUnitMemory` → `setResourcesWithLogic`）**：同一 action 节内，**设定 memory（`setUnitMemory`）总是先于按逻辑设定资源（`setResourcesWithLogic`）运行**，与两行在 INI 中的上下书写顺序无关——`setResourcesWithLogic` 求值时读取到的 `memory.XXX` 永远是本节 `setUnitMemory` **写入后的新值**：
+    - **正面利用（单节“先算后用”）**：需要先把复杂查询或中间结果写入 `memory`，再立即用于更新资源时，可直接写在同一节内（省去一次 `alsoTriggerAction` 拆节，也避免在多个资源赋值里重复写长表达式）。
+    - **反面避坑（“先读旧 `memory`、再覆写 `memory`”）**：若想用修改前的旧 `memory` 来设定资源，把 `setResourcesWithLogic` 写在 `setUnitMemory` 上方**无效**；必须拆成两个 action 节，父节先执行 `setResourcesWithLogic` 读取旧值，再通过 `alsoTriggerAction` 调用子节覆写 `memory`。
+    ```ini
+    # ✅ 正面利用：同节先算 memory，紧接着给 setResourcesWithLogic 读取新值（无需拆节）
+    [hiddenAction_同步倍率]
+    setUnitMemory: 层数=memory.层数+1, 缓存系数=select(self.tags(includes='强化'), 1.5, 1.0)
+    setResourcesWithLogic: 护盾镜像=memory.层数*10*memory.缓存系数
+
+    # ❌ 踩坑：即便写在上面，setResourcesWithLogic 依然读到下面清零后的新值（旧值=0）
+    [hiddenAction_备份并清零_错误]
+    setResourcesWithLogic: 旧值=memory.当前值
+    setUnitMemory: 当前值=0
+
+    # ✅ 正确：先在父节用旧 memory 设资源，再调用子节覆写 memory
+    [hiddenAction_备份并清零_入口]
+    setResourcesWithLogic: 旧值=memory.当前值
+    alsoTriggerAction: 备份并清零_覆写
+
+    [hiddenAction_备份并清零_覆写]
+    setUnitMemory: 当前值=0
+    ```
+  - **其余跨键/同键顺序不可依赖**：同一 `setUnitMemory` 内逗号分隔的多项赋值之间，以及其他同节动作键（如 `temporarilyAddTags`、`shrinkArrays`、`setUnitStats` 等）之间，仍不可假设按行序生效；凡“步骤 B 依赖步骤 A 刚写入的新内存/新标签/紧缩后数组”，必须拆节，由 A 调用 B。
 - **条件分支（`JZ` / `JNZ`）**：
   - *多分支分派*：主节 `alsoTriggerAction: 分支A, 分支B`，各子节顶部写互斥的 `requireConditional: if ...`（不满足则跳过该子节全部结果）。
   - *调用端守卫*：在主节写 `alsoTriggerOrQueueActionConditional: if ...` 决定是否触发下游。
@@ -259,7 +280,7 @@ temporarilyRemoveTags: 锁定武器判定                       # 释放状态�
    - **键名与严格模式**：所有节名、键名与 `rw-1.15-ini-reference.md` 一致；`strictLevel:1` 下无重复键；`.template` 改动已确认被实际 `.ini` 引用覆盖（`.template` 不单独语法检测）。
    - **宏与键值解析**：所有 `${...}` 宏和 `${section.key}` 在全部继承单位中均有默认值且可解析。
    - **变量声明与跨单位类型**：所有 `memory.<x>` 均已用 `@memory` / `defineUnitMemory` 声明；所有 `readUnitMemory` / `eventData` 的 `type` 与源定义完全一致；所有自定义资源均有定义节。
-   - **状态转换与链条安全**：每个非永久 `temporarilyAddTags` 都有拼写一致且条件互逆的 `temporarilyRemoveTags`；Action 链无同节依赖、无循环内 `shrinkArrays`、无无条件死循环。
+   - **状态转换与链条安全**：每个非永久 `temporarilyAddTags` 都有拼写一致且条件互逆的 `temporarilyRemoveTags`；Action 链无未拆节的同节先后依赖（牢记同节内 `setUnitMemory` 总先于 `setResourcesWithLogic` 执行，需读取旧 `memory` 时须拆节）、无循环内 `shrinkArrays`、无无条件死循环。
    - **常值与字段准确**：所有 `autoTriggerOnEvent`、`movementType`、`displayType`、路径点、`setUnitStats` 字段、`layer` 及内置音效/贴图/单位 ID 与 `rw-1.15-constants.md` 一致。
    - **路径与目标有效**：所有 `ROOT:` / 相对路径贴图、音效、模板及 `spawnUnits` / `convertTo` 目标单位均存在或已明确列出待补资产。
 
