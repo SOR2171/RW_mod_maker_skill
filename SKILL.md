@@ -170,7 +170,7 @@ whenUsingUnitsFromThisMod_playExclusively: false
 ### 4.4 自定义资源变量（`[resource_*]` 与 `[global_resource_*]`）
 
 - **全局资源 `[global_resource_名]`**（放于公共模板或根 `all-units.template`）：同队所有单位共享，类似内置 `credits`；支持 `displayName`、`displayNameShort`、`displayColor`、`iconImage`、`displayPos`、`hidden`、`displayWhenZero`，可用 `@copyFromSection` 统一外观。
-- **局部资源 `[resource_名]`**：单单位私有；设 `hidden:true` 时极适合充当**可参与 `price` / `resourceUsage` 消耗或脏检查的状态数值**（如属性倍率镜像、弹匣弹药、压制值）。读取用 `self.resource.名`，修改用 `addResources`（静态）或 `addResourcesWithLogic` / `setResourcesWithLogic`（动态逻辑）。
+- **局部资源 `[resource_名]`**：单单位私有；设 `hidden:true` 时极适合充当**可参与 `price` / `resourceUsage` 消耗或脏检查的状态数值**（如属性倍率镜像、弹匣弹药、压制值）。读取用 `self.resource.名`，修改用 `addResources`（静态）或 `addResourcesWithLogic` / `setResourcesWithLogic`（动态逻辑；同节内 `setResourcesWithLogic` 一定在 `setUnitMemory` 之后运行，见 §5.2）。
 
 ## 5. Action 链条编写范式（类汇编控制流与帧时序）
 
@@ -189,7 +189,9 @@ whenUsingUnitsFromThisMod_playExclusively: false
 
 ### 5.2 类汇编控制流写法对照
 
-- **顺序流水线（`CALL` / `JMP`）**：不要假设同一个 action 节内各键按书写行序依次生效（引擎按固定内部阶段结算同一节内的效果）。凡是“步骤 B 依赖步骤 A 刚写入的新内存/新标签/紧缩后数组”，必须拆节，由 A 调用 B。
+- **顺序流水线（`CALL` / `JMP`）**：不要假设同一个 action 节内各键按书写行序依次生效（引擎按固定内部阶段结算同一节内的效果）：
+  - **已知固定先后**：同一 action 节内，**`setResourcesWithLogic`（按逻辑设定资源）一定在 `setUnitMemory`（设置 memory）之后运行**（无论两行谁写在前，`setResourcesWithLogic` 都会读取 `setUnitMemory` 写入后的新值；若需读取修改前的旧 `memory`，须拆成两个 action 分步执行）。
+  - 除此之外，凡是“步骤 B 依赖步骤 A 刚写入的新内存/新标签/紧缩后数组”，必须拆节，由 A 调用 B。
 - **条件分支（`JZ` / `JNZ`）**：
   - *多分支分派*：主节 `alsoTriggerAction: 分支A, 分支B`，各子节顶部写互斥的 `requireConditional: if ...`（不满足则跳过该子节全部结果）。
   - *调用端守卫*：在主节写 `alsoTriggerOrQueueActionConditional: if ...` 决定是否触发下游。
